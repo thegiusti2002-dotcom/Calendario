@@ -9,6 +9,8 @@ Il sito è fatto di file semplici (niente da compilare):
 | `app.js` | il funzionamento |
 | `config.js` | il collegamento al tuo database Firebase (da compilare) |
 | `firestore.rules` | chi può leggere e scrivere (da copiare in Firebase) |
+| `sw.js` | la copia del sito nel browser, per aprirlo anche offline |
+| `manifest.webmanifest`, `icon-*.png` | nome e icona quando lo aggiungi alla schermata Home |
 
 Servono due servizi gratuiti:
 
@@ -103,6 +105,24 @@ In *Persone e impostazioni › Backup* puoi:
 - **Importa da file**: lo reimporta.
 
 Conviene scaricarne uno ogni tanto.
+
+## Usarlo offline
+
+Dopo il primo accesso con la connessione, il calendario funziona anche offline su quel dispositivo:
+
+- si apre anche senza connessione, con l'ultima copia degli impegni;
+- puoi aggiungere, modificare e spuntare impegni: restano salvati nel dispositivo anche se chiudi la pagina;
+- appena torna la connessione le modifiche partono da sole;
+- in alto il pallino diventa giallo e dice "Offline · 2 modifiche in attesa" finché non sono state inviate, poi torna verde con "salvato online".
+
+Se due persone modificano lo stesso impegno mentre una delle due è offline, resta la modifica arrivata per ultima.
+
+Il primo accesso con Google richiede la connessione.
+
+**Sul telefono come un'app**
+
+- iPhone: apri il sito in Safari › Condividi › **Aggiungi alla schermata Home**.
+- Android: apri il sito in Chrome › menu ⋮ › **Aggiungi a schermata Home** (oppure **Installa app**).
 
 ## Modifiche future
 

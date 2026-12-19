@@ -45,7 +45,7 @@ const isRed = (k, d) => d.getDay() === 0 || !!holOn(k);
 
 /* ---------- stato ---------- */
 // mode: wait | auth (serve accesso) | denied (non invitato) | db (online) | local | err
-const S = { tasks: {}, people: {}, settings: { showHol: true, custom: [] }, access: null, mode: 'wait', setFresh: false, me: '' };
+const S = { tasks: {}, people: {}, settings: { showHol: true, custom: [] }, access: null, mode: 'wait', setFresh: false, me: '', pending: { tasks: 0, people: 0, settings: 0 } };
 const V = { view: 'mese', cur: todayK(), sel: todayK(), filter: [], q: '' };
 let fb = null;          // { db, auth, f: funzioni Firebase }
 let unsubs = [];
@@ -78,8 +78,18 @@ function saveSettings() {
 }
 function setStatus() {
   const el = $('status');
-  const t = { wait: 'Caricamento…', auth: '', denied: '', db: 'Condiviso · salvato online', local: 'Salvato solo in questo browser', slow: 'Connessione lenta…', err: 'Impossibile caricare i dati' }[S.mode] || '';
-  el.className = 'status' + (S.mode === 'db' ? ' on' : '');
+  const off = !navigator.onLine;
+  const n = S.pending.tasks + S.pending.people + S.pending.settings;
+  let t = { wait: 'Caricamento…', auth: '', denied: '', local: 'Salvato solo in questo browser', err: 'Impossibile caricare i dati' }[S.mode] || '';
+  let cls = '';
+  if (S.mode === 'slow') t = off ? 'Offline · apri il calendario una volta con la connessione' : 'Connessione lenta…';
+  if (S.mode === 'db') {
+    if (off) { t = n ? `Offline · ${n} ${n === 1 ? 'modifica' : 'modifiche'} in attesa` : 'Offline · ultima copia salvata'; cls = ' wait'; }
+    else if (n) { t = 'Invio modifiche…'; cls = ' wait'; }
+    else { t = 'Condiviso · salvato online'; cls = ' on'; }
+  }
+  el.className = 'status' + cls;
+  el.title = S.mode === 'db' && (off || n) ? 'Le modifiche sono salvate in questo dispositivo e partono da sole quando torna la connessione.' : '';
   el.innerHTML = t ? '<b></b>' + esc(t) : '';
   const locked = !ready();
   document.body.classList.toggle('locked', locked);
@@ -113,16 +123,25 @@ async function startFirebase() {
   try {
     const [app, auth, fs] = await Promise.all([import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js'), import(FB + 'firebase-firestore.js')]);
     const a = app.initializeApp(firebaseConfig);
-    fb = { auth: auth.getAuth(a), db: fs.getFirestore(a), f: { ...auth, ...fs } };
+    // Copia dei dati e coda delle modifiche salvate nel dispositivo (IndexedDB):
+    // il calendario si legge e si modifica anche offline, e le modifiche
+    // partono da sole quando torna la connessione, anche dopo aver chiuso la pagina.
+    let db;
+    try { db = fs.initializeFirestore(a, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) }); }
+    catch (e) { db = fs.getFirestore(a); }
+    fb = { auth: auth.getAuth(a), db, f: { ...auth, ...fs } };
   } catch (e) {
     S.mode = 'err'; setStatus(); gate('Non riesco a collegarmi a Firebase. Controlla la connessione e il contenuto di config.js.');
     return;
   }
   fb.auth.languageCode = 'it';
-  fb.f.getRedirectResult(fb.auth).catch(e => gate(authErr(e)));
+  fb.f.getRedirectResult(fb.auth).catch(e => {
+    if (fb.auth.currentUser || e?.code === 'auth/network-request-failed') return;
+    const m = authErr(e); gate(m === 'signin' ? 'signin' : m);
+  });
   fb.f.onAuthStateChanged(fb.auth, u => {
     stopSubs();
-    S.tasks = {}; S.people = {}; S.access = null; S.setFresh = false;
+    S.tasks = {}; S.people = {}; S.access = null; S.setFresh = false; S.pending = { tasks: 0, people: 0, settings: 0 };
     if (!u) { S.me = ''; S.mode = 'auth'; setStatus(); gate('signin'); return; }
     S.me = (u.email || '').toLowerCase();
     S.mode = 'wait'; setStatus(); gate(null);
@@ -134,6 +153,7 @@ function authErr(e) {
   if (c === 'auth/unauthorized-domain') return 'Questo indirizzo non è autorizzato in Firebase. Aggiungilo in Authentication › Settings › Authorized domains (vedi LEGGIMI.md).';
   if (c === 'auth/operation-not-allowed') return 'L\'accesso con Google non è attivo nel progetto Firebase (Authentication › Sign-in method).';
   if (c === 'auth/popup-closed-by-user' || c === 'auth/cancelled-popup-request') return 'signin';
+  if (c === 'auth/network-request-failed') return 'Sei offline: per accedere la prima volta serve la connessione. Dopo il primo accesso il calendario funziona anche offline.';
   return 'Accesso non riuscito (' + c + ').';
 }
 async function signIn() {
@@ -156,19 +176,27 @@ function subscribe() {
     if (e?.code === 'permission-denied') { S.mode = 'denied'; setStatus(); gate('denied'); }
     else { S.mode = 'err'; setStatus(); gate('Impossibile caricare i dati (' + (e?.code || 'errore') + '). Ricarica la pagina.'); }
   };
+  const meta = { includeMetadataChanges: true };
   ['tasks', 'people'].forEach(c => {
     let first = true;
-    unsubs.push(f.onSnapshot(f.collection(db, c), s => {
-      const m = {}; s.docs.forEach(d => { m[d.id] = d.data(); }); S[c] = m;
-      if (first) { first = false; got(); } else render();
+    unsubs.push(f.onSnapshot(f.collection(db, c), meta, s => {
+      // Modifiche fatte qui e non ancora confermate dal server.
+      const n = s.docs.filter(d => d.metadata.hasPendingWrites).length;
+      S.pending[c] = s.metadata.hasPendingWrites ? Math.max(1, n) : 0;
+      const changed = first || s.docChanges().length > 0;
+      if (changed) { const m = {}; s.docs.forEach(d => { m[d.id] = d.data(); }); S[c] = m; }
+      if (first) { first = false; got(); } else if (changed) render();
+      setStatus();
     }, fail));
   });
   let firstSet = true;
-  unsubs.push(f.onSnapshot(f.doc(db, 'settings', 'main'), s => {
+  unsubs.push(f.onSnapshot(f.doc(db, 'settings', 'main'), meta, s => {
+    S.pending.settings = s.metadata.hasPendingWrites ? 1 : 0;
     if (s.exists()) S.settings = { showHol: true, custom: [], ...s.data() };
     if (s.exists() || !s.metadata.fromCache) S.setFresh = true;
     holCache = {};
     if (firstSet) { firstSet = false; got(); } else { render(); renderSet(); }
+    setStatus();
   }, fail));
   let tried = false;
   unsubs.push(f.onSnapshot(f.doc(db, 'meta', 'access'), s => {
@@ -469,16 +497,16 @@ $('impGo').onclick = async () => {
     Object.assign(S.tasks, tasks); Object.assign(S.people, people); if (merged) S.settings = merged;
     lsSave(); holCache = {}; render(); renderSet(); toast('Backup importato'); return;
   }
-  try {
-    const ops = [...Object.entries(people).map(([id, v]) => ['people', id, v]), ...Object.entries(tasks).map(([id, v]) => ['tasks', id, v])];
-    if (merged) ops.push(['settings', 'main', merged]);
-    for (let i = 0; i < ops.length; i += 400) {
-      const b = fb.f.writeBatch(fb.db);
-      ops.slice(i, i + 400).forEach(([c, id, v]) => b.set(fb.f.doc(fb.db, c, id), v));
-      await b.commit();
-    }
-    toast('Backup importato');
-  } catch (e) { failMsg(e); }
+  // Le scritture valgono subito in questo dispositivo; il server le riceve
+  // appena c'è connessione, quindi non aspettiamo la sua conferma.
+  const ops = [...Object.entries(people).map(([id, v]) => ['people', id, v]), ...Object.entries(tasks).map(([id, v]) => ['tasks', id, v])];
+  if (merged) ops.push(['settings', 'main', merged]);
+  for (let i = 0; i < ops.length; i += 400) {
+    const b = fb.f.writeBatch(fb.db);
+    ops.slice(i, i + 400).forEach(([c, id, v]) => b.set(fb.f.doc(fb.db, c, id), v));
+    b.commit().catch(failMsg);
+  }
+  toast(navigator.onLine ? 'Backup importato' : 'Backup importato: verrà inviato appena torni online');
 };
 
 /* ---------- form impegno ---------- */
@@ -599,6 +627,12 @@ function saveView() { try { localStorage.setItem(VK, JSON.stringify({ view: V.vi
 function loadView() { try { const v = JSON.parse(localStorage.getItem(VK) || '{}'); if (VIEWS.includes(v.view)) V.view = v.view; if (Array.isArray(v.filter)) V.filter = v.filter.filter(x => typeof x === 'string'); } catch (e) { } }
 
 /* ---------- avvio ---------- */
+addEventListener('online', setStatus);
+addEventListener('offline', setStatus);
+// Copia del sito nel browser, così si apre anche senza connessione (sw.js).
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => { }));
+}
 loadView();
 { const h = location.hash.slice(1); if (VIEWS.includes(h)) V.view = h; }
 setStatus(); render();
