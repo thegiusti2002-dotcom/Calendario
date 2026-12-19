@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Calendario impegni</title>
+<meta name="description" content="Calendario condiviso delle cose da fare, con festività italiane, impegni per persona e ripetizioni.">
+<meta name="theme-color" content="#141210">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='4' width='28' height='26' rx='5' fill='%23fff' stroke='%23141210' stroke-width='2'/%3E%3Crect x='2' y='4' width='28' height='8' rx='4' fill='%23c8371e'/%3E%3Ctext x='16' y='26' font-family='Arial' font-weight='700' font-size='13' text-anchor='middle' fill='%23141210'%3E31%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="locked">
+<header class="top">
+ <div class="bar pad">
+  <div class="brand">Calendario impegni</div>
+  <div class="status" id="status"><b></b>Caricamento…</div>
+  <div class="who" id="who" hidden><span id="whoMail"></span><button type="button" id="btnOut">Esci</button></div>
+  <button class="btn ghost" id="btnSet" type="button">Persone e impostazioni</button>
+  <button class="btn pri" id="btnNew" type="button">+ Nuovo impegno</button>
+ </div>
+ <div class="nav pad">
+  <h1 id="ttl">Calendario</h1>
+  <div class="navb">
+   <button id="prev" type="button" aria-label="Periodo precedente">‹</button>
+   <button id="today" type="button">Oggi</button>
+   <button id="next" type="button" aria-label="Periodo successivo">›</button>
+  </div>
+  <nav class="tabs" id="tabs" aria-label="Vista">
+   <a href="#mese" data-v="mese">Mese</a>
+   <a href="#settimana" data-v="settimana">Settimana</a>
+   <a href="#persone" data-v="persone">Persone</a>
+   <a href="#agenda" data-v="agenda">Agenda</a>
+  </nav>
+ </div>
+</header>
+
+<section class="gate pad" id="gate" hidden>
+ <div class="gcard">
+  <h2 id="gTitle">Accedi al calendario</h2>
+  <p id="gText">Usa il tuo account Google. Vedrai il calendario solo se il proprietario ti ha invitato.</p>
+  <button type="button" class="btn pri" id="gIn">Accedi con Google</button>
+  <button type="button" class="btn lite" id="gOut" hidden>Usa un altro account</button>
+ </div>
+</section>
+
+<div class="pad"><p class="local" id="localNote" hidden>Modalità locale: gli impegni restano solo in questo browser. Per condividerli segui la guida in LEGGIMI.md e inserisci la configurazione di Firebase in config.js.</p></div>
+
+<div class="chips pad" id="chips" aria-label="Filtra per persona"></div>
+
+<main class="wrap pad">
+ <section class="view" id="view"></section>
+ <aside id="side"></aside>
+</main>
+
+<dialog id="dlg" aria-labelledby="fHead">
+ <form class="dlg" id="form" novalidate>
+  <h3 id="fHead">Nuovo impegno</h3>
+  <label>Cosa c'è da fare
+   <input type="text" id="fTitle" autocomplete="off" placeholder="Es. Dentista, spesa, pagare bolletta" required>
+  </label>
+  <div class="row2">
+   <label>Data<input type="date" id="fDate" required></label>
+   <label>Dalle<input type="time" id="fStart"></label>
+   <label>Alle<input type="time" id="fEnd"></label>
+  </div>
+  <p class="note">Lascia vuoti gli orari se non serve un'ora precisa.</p>
+  <div>
+   <div style="font-weight:600;font-size:15px;margin-bottom:6px">Per chi</div>
+   <div class="pp" id="fPeople"></div>
+  </div>
+  <div class="row2">
+   <label>Si ripete
+    <select id="fRepeat">
+     <option value="none">Mai</option>
+     <option value="daily">Ogni giorno</option>
+     <option value="weekdays">Giorni feriali (lun–ven)</option>
+     <option value="weekly">Ogni settimana</option>
+     <option value="biweekly">Ogni 2 settimane</option>
+     <option value="monthly">Ogni mese</option>
+     <option value="yearly">Ogni anno</option>
+    </select>
+   </label>
+   <label id="untilL">Fino al (facoltativo)<input type="date" id="fUntil"></label>
+  </div>
+  <p class="note" id="repNote" hidden>Le modifiche valgono per tutte le ripetizioni della serie.</p>
+  <label class="chk"><input type="checkbox" id="fPrio"> Importante</label>
+  <label>Note<textarea id="fNotes" placeholder="Dettagli, indirizzo, cosa portare…"></textarea></label>
+  <div class="delopts" id="delOpts" hidden>
+   <span style="flex-basis:100%;font-weight:600">Eliminare questo impegno che si ripete?</span>
+   <button type="button" class="btn dangr" id="delOne">Solo questo giorno</button>
+   <button type="button" class="btn pri" id="delAll">Tutta la serie</button>
+  </div>
+  <div class="acts">
+   <button type="button" class="btn dangr" id="fDel">Elimina</button>
+   <span class="sp"></span>
+   <button type="button" class="btn lite" id="fCancel">Annulla</button>
+   <button type="submit" class="btn pri" id="fSave">Salva</button>
+  </div>
+ </form>
+</dialog>
+
+<dialog id="dset" aria-labelledby="sHead">
+ <div class="dlg">
+  <h3 id="sHead">Persone e impostazioni</h3>
+  <fieldset>
+   <legend>Persone</legend>
+   <p class="note">Le persone a cui assegni gli impegni. Non serve che abbiano un account: possono essere anche i bambini.</p>
+   <div id="sPeople" style="display:grid;gap:8px"></div>
+   <form class="addrow" id="addPerson">
+    <input type="text" id="newPerson" placeholder="Nome (es. Giulia)" autocomplete="off">
+    <button class="btn pri" type="submit">Aggiungi</button>
+   </form>
+  </fieldset>
+  <fieldset>
+   <legend>Chi può aprire il calendario</legend>
+   <div id="sMembers" style="display:grid;gap:8px"></div>
+   <form class="addrow" id="addMember">
+    <input type="email" id="newMember" placeholder="indirizzo@gmail.com" autocomplete="off" style="min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--soft);padding:8px 12px;font-size:16px;width:100%">
+    <button class="btn pri" type="submit">Invita</button>
+   </form>
+  </fieldset>
+  <fieldset>
+   <legend>Festività</legend>
+   <label class="chk"><input type="checkbox" id="showHol"> Mostra le festività nazionali italiane</label>
+   <p class="note">Aggiungi feste che si ripetono ogni anno, come il santo patrono della tua città o i compleanni.</p>
+   <div id="sHol" style="display:grid;gap:6px"></div>
+   <form class="addrow h" id="addHol">
+    <input type="date" id="newHolDate" aria-label="Giorno">
+    <input type="text" id="newHolName" placeholder="Es. San Giovanni (patrono)" autocomplete="off" aria-label="Nome">
+    <button class="btn pri" type="submit">Aggiungi</button>
+   </form>
+  </fieldset>
+  <fieldset>
+   <legend>Backup</legend>
+   <p class="note">Salva una copia di tutti gli impegni, persone e feste. Puoi reimportarla qui o in un altro calendario.</p>
+   <div class="bk">
+    <button type="button" class="btn lite" id="bkDown">Scarica backup</button>
+    <button type="button" class="btn lite" id="bkCopy">Copia backup</button>
+    <label class="btn lite file">Importa da file<input type="file" id="bkFile" accept=".json,application/json,text/plain"></label>
+   </div>
+   <label>Oppure incolla qui un backup<textarea id="bkText" placeholder="Incolla il testo copiato con “Copia backup”"></textarea></label>
+   <div class="impbox" id="impBox" hidden>
+    <span id="impMsg" style="font-weight:600"></span>
+    <p class="note">Gli elementi con lo stesso identificativo vengono sostituiti, gli altri restano.</p>
+    <div class="bk"><button type="button" class="btn pri" id="impGo">Importa</button><button type="button" class="btn lite" id="impNo">Annulla</button></div>
+   </div>
+  </fieldset>
+  <div class="acts"><span class="sp"></span><button type="button" class="btn pri" id="sClose">Fatto</button></div>
+ </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" hidden><span id="toastMsg"></span><button type="button" id="toastBtn">Annulla</button></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

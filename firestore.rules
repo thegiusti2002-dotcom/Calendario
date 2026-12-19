@@ -1,0 +1,46 @@
+rules_version = '2';
+
+// Regole di sicurezza del calendario.
+// Prima di pubblicarle, sostituisci LA_TUA_EMAIL@gmail.com con il tuo indirizzo
+// Google (tutto in minuscolo). Solo quell'indirizzo potrà invitare altre persone.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+    function isOwner() {
+      return signedIn() && myEmail() == "LA_TUA_EMAIL@gmail.com";
+    }
+    function accessDoc() {
+      return /databases/$(database)/documents/meta/access;
+    }
+    function isMember() {
+      return isOwner()
+        || (signedIn() && exists(accessDoc()) && myEmail() in get(accessDoc()).data.members);
+    }
+
+    // Elenco degli invitati: lo leggono gli invitati, lo cambia solo il proprietario.
+    match /meta/access {
+      allow read: if isMember();
+      allow write: if isOwner() && request.resource.data.owner == myEmail();
+    }
+
+    // Impegni, persone e impostazioni: solo per gli invitati.
+    match /tasks/{id} {
+      allow read, write: if isMember();
+    }
+    match /people/{id} {
+      allow read, write: if isMember();
+    }
+    match /settings/{id} {
+      allow read, write: if isMember();
+    }
+
+    // Tutto il resto è chiuso.
+  }
+}
